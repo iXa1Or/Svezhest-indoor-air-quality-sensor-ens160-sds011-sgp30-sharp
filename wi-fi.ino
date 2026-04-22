@@ -79,7 +79,7 @@ void ReinitWiFi(bool force) {
   // Сканирование сетей (происходит уже после попытки подключения)
   scan();
   wifiDisplayTimer = millis();
-  dispayShowType = 1;
+  displayShowType = 1;
   lcd_v();
 }
 

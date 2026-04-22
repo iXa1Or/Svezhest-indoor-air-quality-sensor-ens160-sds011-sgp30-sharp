@@ -51,7 +51,7 @@ double mmHg = 133.3;                  //величина для перевода
 const int n = 9;
 const int wf = 7;                     //количество сканирируемых сетей
 const int wf_configs = 20;            //количество сохраняемых элементов в памяти
-int dispayShowType = 0;               //Тип отображаемой инф. на дисплее
+int displayShowType = 0;               //Тип отображаемой инф. на дисплее
 // 0 - информация с датчика
 // 1 - информаиця о wifi (1 стр)
 // 2 - информаиця о wifi (2 стр)
@@ -349,7 +349,7 @@ void setup()
   displayPrint("Wi-Fi init...                ");
 
   mainDisplayTimer = millis();
-  dispayShowType = 0;
+  displayShowType = 0;
   ReinitWiFi(true);
   oldmillis = millis() % PERIOD;
   delay(500);
@@ -359,14 +359,14 @@ void setup()
 /* ========================================== LOOP ========================================== */
 void loop()
 {
-  // Если нет дисплея И нет конфигурации - просто ждём
-  if (typeDevice == 3 && (whoami.length() == 0)) {
-    delay(1000);
-    Serial.println("No display and no config - waiting...");
-    return;
-  }
+//  // Если нет дисплея И нет конфигурации - просто ждём
+//  if (typeDevice == 3 && (whoami.length() == 0)) {
+//    delay(1000);
+//    Serial.println("No display and no config - waiting...");
+//    return;
+//  }
 
-  switch (dispayShowType) {
+  switch (displayShowType) {
     case 0: // Основная информация (с датчика)
       {
         if (millis() - mainDisplayTimer >= 2000) {
@@ -406,7 +406,15 @@ void loop()
                 lcd.print((int)(WiFi.RSSI()));
                 break;
               default:
-                Serial.println("Display definition error (main loop) 1");
+                Serial.print("Sensor data: T=");
+                Serial.print(temp, 1);
+                Serial.print(" C, H=");
+                Serial.print(hum, 1);
+                Serial.print("%, P=");
+                Serial.print(pressure, 1);
+                Serial.print(" mmHg, RSSI=");
+                Serial.print(WiFi.RSSI());
+                Serial.println(" dBm");
                 break;
               }
           }
@@ -418,7 +426,7 @@ void loop()
       {
         if (millis() - wifiDisplayTimer >= 4000) {
           wifiDisplayTimer = millis();  // обнуляем таймер отображения
-          dispayShowType = 2;           // запоминаем 2 стр.
+          displayShowType = 2;           // запоминаем 2 стр.
           lcd_v2();                     // переходим на 2 стр.
         }
         break;
@@ -427,7 +435,7 @@ void loop()
       {
         if (millis() - wifiDisplayTimer >= 4000) {
           wifiDisplayTimer = millis();  // обнуляем таймер отображения
-          dispayShowType = 3;           // запоминаем 3 стр.
+          displayShowType = 3;           // запоминаем 3 стр.
           lcd_v3();                     // переходим на 3 стр.
         }
         break;
@@ -436,12 +444,12 @@ void loop()
       {
         if (millis() - wifiDisplayTimer >= 4000) {
           wifiDisplayTimer = millis();  // обнуляем таймер отображения
-          dispayShowType = 0;           // возвразаемся обратно к осн. отображаемой инф.
+          displayShowType = 0;           // возвразаемся обратно к осн. отображаемой инф.
         }
         break;
       }
     default:
-      Serial.println("dispayShowType err");
+      Serial.println("displayShowType err");
       break;
   }
 
@@ -464,7 +472,8 @@ void loop()
           break;
         }
       default:
-        Serial.println("Display definition error (main loop) 2");
+        Serial.println("BME Error");
+        delay(5000);
         break;
     }
   }
@@ -498,7 +507,7 @@ void loop()
     when = millis();
     sendJsonToDB();
     wifiDisplayTimer = millis();
-    dispayShowType = 1;
+    displayShowType = 1;
     lcd_v();
   }
   HTTP.handleClient();

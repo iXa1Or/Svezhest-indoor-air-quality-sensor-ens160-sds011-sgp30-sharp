@@ -11,7 +11,7 @@ void SSDP_init()
     SSDP.setModelName("FSWebServer");
     SSDP.setModelNumber("000000000001");
     SSDP.begin();
-    Serial.println("\nSSDP started");
+    Serial.println("SSDP started\n");
   }
 
 void HTTP_init() {
@@ -103,7 +103,7 @@ void HTTP_init() {
     });
 
   HTTP.begin();
-  Serial.println("\nHTTP server started");
+  Serial.println("HTTP server started\n");
 }
 
 void AREST_init() {
@@ -116,7 +116,7 @@ void AREST_init() {
   rest.set_name(aRest);
 // Запускаем сервер
   SERVERaREST.begin();
-  Serial.println("\nAREST started");
+  Serial.println("AREST started\n");
 }
 
 //функция для aREST обработки

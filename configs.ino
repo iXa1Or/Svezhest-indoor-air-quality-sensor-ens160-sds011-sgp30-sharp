@@ -25,7 +25,6 @@ bool LoadConfig()
 
   //загружаем файл конфигурации в глобальную переменную
   Serial.println("Read config...");
-  Serial.println("=================== CONFIG START ===================");
   jsonConfig = configFile.readString();
   configFile.close();
   //резервируем память для json обекта буфер может рости по мере необходимти предпочтительно для ESP8266 
@@ -34,6 +33,7 @@ bool LoadConfig()
   //строку возьмем из глобальной переменной String jsonConfig
   JsonObject& root = jsonBuffer.parseObject(jsonConfig);
 
+  Serial.println("=================== CONFIG START ===================");
   //теперь можно получить значения из root
   for (int i=0; i<wf_configs; i++)
   {  
@@ -41,6 +41,10 @@ bool LoadConfig()
     password[i] = root["ssidPassword"+String(i+1)].as<String>();
     _ssid[i] = ssid[i].c_str();
     _password[i] = password[i].c_str();
+    if (ssid[i].length() == 0) {
+      continue;
+    }
+      
     Serial.println(_ssid[i]);
     Serial.println(_password[i]);
   }
