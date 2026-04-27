@@ -2,6 +2,7 @@
 #define DEBUG_ESP_WIFI
 #define DEBUG_ESP_PORT Serial
 
+
 /* ========================================== INCLUDE ========================================== */
 #include <ESP8266WiFi.h>              // Библиотека для взаимодействия платы с wi-fi сетями
 #include <ESP8266WebServer.h>         // Библиотека для создания веб-сервера
@@ -19,6 +20,7 @@
 #include <LiquidCrystal_I2C_mod.h>    // Библиотека для LCD экрана (МОДИФИЦИРОВАННАЯ)
 #include <SoftwareSerial.h>           // Библиотека для программного UART
 #include "SDS011.h"                   // Библиотека для датчика SDS011
+#include <GP2YDustSensor.h>           // Библиотека для датчика SHARP_GP2Y1010AU0F
 
 
 /* ========================================== DEFINE ========================================== */
@@ -27,6 +29,10 @@ using namespace std;
 #define SDS_RX D6                     // Пин RX для подключения SDS011 (к TX датчика)
 #define SDS_TX D5                     // Пин TX для подключения SDS011 (к RX датчика)
 #define SENSOR_READ_INTERVAL 60000    // Интервал чтения датчика (60 секунд)
+#define SHARP_VO_PIN A0               // Пин A0 для подключения аналогового выхода SHARP_GP2Y1010AU0F
+#define SHARP_LED_PIN D4              // Пин D4 для подключения управления LED SHARP_GP2Y1010AU0F
+#define INPUT_VOLTAGE_SHARP 5.0         // Входное напряжение на Vcc SHARP_GP2Y1010AU0F
+#define dividerFactor (7.16 / 4.5)      // ((R1+R2)/R2), R1=2.66, R2=4.5 для SHARP
 
 
 /* ========================================== FUNCTIONS ========================================== */
@@ -56,6 +62,8 @@ unsigned long wifiDisplayTimer;       //Таймер для отображени
 unsigned long lastSensorRead = 0;     // Таймер для чтения SDS011
 float pm25 = 0;                       // Значение PM2.5
 float pm10 = 0;                       // Значение PM10
+
+uint16_t sharpDensity = 0;            // Значения SHARP density
 
 double pressure = 0;
 double temp = 0;
@@ -99,6 +107,13 @@ aREST rest = aREST();
 // Объекты для SDS011
 SoftwareSerial sdsSerial(SDS_RX, SDS_TX);
 SDS011 sds;
+
+// Объект датчика SHARP
+GP2YDustSensor dustSensor(GP2YDustSensorType::GP2Y1010AU0F,
+                          SHARP_LED_PIN,
+                          SHARP_VO_PIN,
+                          INPUT_VOLTAGE_SHARP, 
+                          0);     // Скользящее среднее отключено
 
 // Код изображения для OLED экрана
 static const PROGMEM uint8_t img_bitmap[] = {
@@ -326,12 +341,17 @@ void setup()
   float test25, test10;
   if (sds.read(&test25, &test10) != 0) {
     displayPrint("SDS011 init error            ");
-    Serial.println("SDS011 initialization failed!");
     //while (1);
   } else {
       sds.sleep();
       Serial.println("SDS011 initialized successfully");
   }
+
+  // --- Инициализация датчика SHARP ---
+  displayPrint("Init SHARP...               ");
+  dustSensor.begin();
+  delay(100);
+  
 
   for (size_t i = 0; i < wf_configs; ++i) {
     if (ssid[i] != "")
@@ -353,7 +373,7 @@ void setup()
 
   mainDisplayTimer = millis();
   displayShowType = 0;
-  ReinitWiFi(true); // ВЫКЛЮЧИТЬ WI-FI
+  ReinitWiFi(true); // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
   oldmillis = millis() % PERIOD;
   delay(500);
 }
@@ -382,7 +402,8 @@ void loop()
               oled.println(whoami);
               oled.print("PM2.5: "); oled.print(pm25, 1); oled.println(" ug/m3");
               oled.print("PM10:  "); oled.print(pm10, 1); oled.println(" ug/m3");
-              oled.print("RSSI: "); oled.print(WiFi.RSSI()); oled.println(" dBm");
+              oled.print("SHRP: "); oled.print(sharpDensity, 0); oled.println(" ug/m3");
+              oled.print("RSSI: "); oled.print(WiFi.RSSI()); oled.println("dBm");
               oled.update();
               break;
             case 1:
@@ -392,6 +413,7 @@ void loop()
               lcd.print("PM2.5:"); lcd.print(pm25, 1); lcd.print(" ");
               lcd.print("PM10:"); lcd.print(pm10, 1);
               lcd.setCursor(0, 1);
+              lcd.print("SHRP:"); lcd.print(sharpDensity, 0); lcd.print(" ");
               lcd.print("RSSI:"); lcd.print(WiFi.RSSI()); lcd.print("dBm");
               break;
             default:
@@ -446,6 +468,7 @@ void loop()
   if (millis() - lastSensorRead >= SENSOR_READ_INTERVAL) {
     lastSensorRead = millis();
     readSDS011();
+    readSHARP();
   }
   
 //  pressure = bme.readPressure() / mmHg; //сумма значений атмосферного давления
@@ -464,7 +487,7 @@ void loop()
 
   if (mls_t < oldmillis)
   {
-    ReinitWiFi(false);  // ВЫКЛЮЧИТЬ WI-FI
+    ReinitWiFi(false);  // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
     oldmillis = mls_t;
   }
 
