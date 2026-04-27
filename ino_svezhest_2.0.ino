@@ -1,3 +1,7 @@
+/* ========================================== LOGGING ========================================== */
+#define DEBUG_ESP_WIFI
+#define DEBUG_ESP_PORT Serial
+
 /* ========================================== INCLUDE ========================================== */
 #include <ESP8266WiFi.h>              // Библиотека для взаимодействия платы с wi-fi сетями
 #include <ESP8266WebServer.h>         // Библиотека для создания веб-сервера
@@ -13,17 +17,22 @@
 #include <ESP8266WiFiMulti.h>         // Библиотека для работы с множеством точек досутпа
 #include <GyverOLED.h>                // Библиотека для OLED экрана
 #include <LiquidCrystal_I2C_mod.h>    // Библиотека для LCD экрана (МОДИФИЦИРОВАННАЯ)
+#include <SoftwareSerial.h>           // Библиотека для программного UART
+#include "SDS011.h"                   // Библиотека для датчика SDS011
 
 
 /* ========================================== DEFINE ========================================== */
 using namespace std;
 #define PERIOD (5*60*1000)            // 5 минут в миллисекундах
-// #define BME280_ADDRESS (0x76)         // Адрес для подключения датчиков bme280
-// через I2C объявлен в Adafruit_BME280_Library
+#define SDS_RX D6                     // Пин RX для подключения SDS011 (к TX датчика)
+#define SDS_TX D5                     // Пин TX для подключения SDS011 (к RX датчика)
+#define SENSOR_READ_INTERVAL 60000    // Интервал чтения датчика (60 секунд)
 
 
 /* ========================================== FUNCTIONS ========================================== */
 void displayPrint(const String& text, bool clear = false);
+void sendJsonToDB();                  // Отправка данных на серверы
+void readSDS011();                    // Новая функция для чтения SDS011
 
 
 /* ========================================== VARIABLES/CONSTANTS ========================================== */
@@ -43,6 +52,10 @@ unsigned long oldmillis = PERIOD + PERIOD; //затравочное ("непра
 unsigned long when = millis();        //Таймер для отправки в БД
 unsigned long mainDisplayTimer;       //Таймер для отображения инф. с датчика (осн.) на дисплее
 unsigned long wifiDisplayTimer;       //Таймер для отображения инф. о подключении на дисплее
+
+unsigned long lastSensorRead = 0;     // Таймер для чтения SDS011
+float pm25 = 0;                       // Значение PM2.5
+float pm10 = 0;                       // Значение PM10
 
 double pressure = 0;
 double temp = 0;
@@ -82,7 +95,10 @@ const char* _ssid[wf_configs] = {};
 const char* _password[wf_configs] = {};
 
 aREST rest = aREST();
-Adafruit_BME280 bme;                  // Датчик
+
+// Объекты для SDS011
+SoftwareSerial sdsSerial(SDS_RX, SDS_TX);
+SDS011 sds;
 
 // Код изображения для OLED экрана
 static const PROGMEM uint8_t img_bitmap[] = {
@@ -300,35 +316,22 @@ void setup()
   loadDbUrls();
   delay(1000);
 
-  if (!bme.begin(BME280_ADDRESS))
-  {
-    switch (typeDevice) {
-      case 0: // OLED
-        {
-          oled.setCursor(0, 3); // курсор в 0,4
-          oled.print(F("BME Error  ")); //если датчик не найден - выводим ошибку и номер входа мультиплексора, к которому подключен неисправный датчик
-          while (1);
-          break;
-        }
-      case 1:
-      case 2: // LCD
-        {
-          lcd.setCursor(0, 1);
-          lcd.print("BME Error  ");
-          while (1);
-          break;
-        }
-      default:
-        Serial.println("Display definition error (main setup) 2");
-        break;
-    }
+
+  // --- Инициализация датчика SDS011 ---
+  displayPrint("Init SDS011...              ");
+  sds.begin(&sdsSerial);
+  // Проверка связи с датчиком: пробуждение и попытка чтения
+  sds.wakeup();
+  delay(5000);
+  float test25, test10;
+  if (sds.read(&test25, &test10) != 0) {
+    displayPrint("SDS011 init error            ");
+    Serial.println("SDS011 initialization failed!");
+    //while (1);
+  } else {
+      sds.sleep();
+      Serial.println("SDS011 initialized successfully");
   }
-  bme.setSampling(Adafruit_BME280::MODE_NORMAL,     //режим работы датчика bme280
-                  Adafruit_BME280::SAMPLING_X2,     //точность изм. температуры
-                  Adafruit_BME280::SAMPLING_X16,    //точность изм. давления
-                  Adafruit_BME280::SAMPLING_X2,     //точность изм. влажности
-                  Adafruit_BME280::FILTER_X16,      //уровень фильтрации
-                  Adafruit_BME280::STANDBY_MS_0_5); //период просыпания, мСек
 
   for (size_t i = 0; i < wf_configs; ++i) {
     if (ssid[i] != "")
@@ -350,7 +353,7 @@ void setup()
 
   mainDisplayTimer = millis();
   displayShowType = 0;
-  ReinitWiFi(true);
+  ReinitWiFi(true); // ВЫКЛЮЧИТЬ WI-FI
   oldmillis = millis() % PERIOD;
   delay(500);
 }
@@ -372,51 +375,36 @@ void loop()
         if (millis() - mainDisplayTimer >= 2000) {
           switch (typeDevice) {
             case 0: // OLED
-              {
-                oled.init();
-                oled.clear();
-                oled.home();  // курсор в 0,0
-                oled.print("      Hydra Lite   ");
-                oled.println(whoami);
-                oled.print(" ");
-                if (temp > 0)
-                {
-                  oled.print("+");
-                }
-                else if (temp == 0)
-                {
-                  oled.print(" ");
-                }
-                oled.print(temp); oled.print(" '"); oled.println("C");
-                oled.print(" "); oled.print(pressure); oled.println(" мм рт.ст.");
-                oled.print(" "); oled.print(hum); oled.print(" %      "); oled.print(WiFi.RSSI()); oled.println(" дБм");
-                oled.update();
-                break;
-              }
+              oled.init();
+              oled.clear();
+              oled.home();
+              oled.print("      Svezhest   ");
+              oled.println(whoami);
+              oled.print("PM2.5: "); oled.print(pm25, 1); oled.println(" ug/m3");
+              oled.print("PM10:  "); oled.print(pm10, 1); oled.println(" ug/m3");
+              oled.print("RSSI: "); oled.print(WiFi.RSSI()); oled.println(" dBm");
+              oled.update();
+              break;
             case 1:
             case 2: // LCD
+              lcd.clear();
+              lcd.setCursor(0, 0);
+              lcd.print("PM2.5:"); lcd.print(pm25, 1); lcd.print(" ");
+              lcd.print("PM10:"); lcd.print(pm10, 1);
+              lcd.setCursor(0, 1);
+              lcd.print("RSSI:"); lcd.print(WiFi.RSSI()); lcd.print("dBm");
+              break;
+            default:
               {
-                lcd.clear();
-                lcd.setCursor(0, 0);
-                lcd.print("T="); lcd.print(temp, 1); lcd.print((char)223); lcd.print("C ");
-                lcd.print("H="); lcd.print(hum, 1); lcd.print("%");
-                lcd.setCursor(0, 1);
-                lcd.print("P="); lcd.print(pressure, 1); lcd.print("mmHg");
-                lcd.setCursor(13, 1);
-                lcd.print((int)(WiFi.RSSI()));
-                break;
-              default:
-                Serial.print("Sensor data: T=");
-                Serial.print(temp, 1);
-                Serial.print(" C, H=");
-                Serial.print(hum, 1);
-                Serial.print("%, P=");
-                Serial.print(pressure, 1);
-                Serial.print(" mmHg, RSSI=");
-                Serial.print(WiFi.RSSI());
-                Serial.println(" dBm");
-                break;
-              }
+              Serial.print("Sensor data: PM2.5=");
+              Serial.print(pm25, 1);
+              Serial.print(" ug/m3, PM10=");
+              Serial.print(pm10, 1);
+              Serial.print(" ug/m3, RSSI=");
+              Serial.print(WiFi.RSSI());
+              Serial.println(" dBm");
+              break;
+              }  
           }
           mainDisplayTimer = millis();
         }
@@ -451,40 +439,18 @@ void loop()
     default:
       Serial.println("displayShowType err");
       break;
+}
+
+
+  // Периодическое чтение датчика SDS011
+  if (millis() - lastSensorRead >= SENSOR_READ_INTERVAL) {
+    lastSensorRead = millis();
+    readSDS011();
   }
-
-  if (!bme.begin(BME280_ADDRESS))
-  {
-    switch (typeDevice) {
-      case 0: // OLED
-        {
-          oled.setCursor(0, 3);  // курсор в 0,4
-          oled.print(F("BME Error  ")); //если датчик не найден - выводим ошибку и номер входа мультиплексора, к которому подключен неисправный датчик
-          while (1);
-          break;
-        }
-      case 1:
-      case 2: // LCD
-        {
-          lcd.setCursor(0, 1);
-          lcd.print("BME Error  ");
-          while (1);
-          break;
-        }
-      default:
-        Serial.println("BME Error");
-        delay(5000);
-        break;
-    }
-  }
-
-  pressure = 0;                       // атмосферное давление
-  temp = 0;                           // температура
-  hum = 0;                            // влажность
-
-  pressure = bme.readPressure() / mmHg; //сумма значений атмосферного давления
-  temp = bme.readTemperature();     //сумма значений температуры
-  hum = bme.readHumidity();         //сумма значений влажности
+  
+//  pressure = bme.readPressure() / mmHg; //сумма значений атмосферного давления
+//  temp = bme.readTemperature();     //сумма значений температуры
+//  hum = bme.readHumidity();         //сумма значений влажности
 
   //передача пакета данных json раз в минуту в базу данных вуза
   //вывод на дисплей и SerialPort название точки доступа,
@@ -498,7 +464,7 @@ void loop()
 
   if (mls_t < oldmillis)
   {
-    ReinitWiFi(false);
+    ReinitWiFi(false);  // ВЫКЛЮЧИТЬ WI-FI
     oldmillis = mls_t;
   }
 

@@ -33,7 +33,10 @@ void ReinitWiFi(bool force) {
   // ===== Подключение с таймаутом =====
   unsigned long start_timer = millis();
   const uint32_t timeout = 10000; // 10 секунд
-  while (wifiMulti.run() != WL_CONNECTED && millis() - start_timer < timeout) {
+
+  wl_status_t status_wifi = wifiMulti.run();
+  
+  while (status_wifi != WL_CONNECTED && millis() - start_timer < timeout) {
     delay(250);
     Serial.print("*");
     switch (typeDevice) {
@@ -46,6 +49,10 @@ void ReinitWiFi(bool force) {
           lcd.print("*");
           break;
     }
+
+    yield(); // не даём watchdog сработать
+
+    status_wifi = WiFi.status();
   }
 
   // ===== Успешное подключение =====
