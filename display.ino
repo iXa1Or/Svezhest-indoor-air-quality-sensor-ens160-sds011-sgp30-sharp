@@ -37,7 +37,7 @@ void showPageTempHum() {
       lcd.print("T:"); lcd.print(temp, 1); lcd.print("C ");
       lcd.print("H:"); lcd.print(hum, 1); lcd.print("%");
       lcd.setCursor(0, 1);
-      lcd.print("Device: "); lcd.print(ssidAP);
+      lcd.print(ssidAP);
       break;
     case 3: // Нет дисплея - вывод в Serial
       Serial.println("--- [PAGE 1] Temp & Hum ---");
@@ -131,6 +131,33 @@ void showPageSharp() {
       Serial.print("Sharp: "); Serial.print(sharpDensity, 0); Serial.println(" ug/m3");
       Serial.print("IP:    "); Serial.println(getCurrentIP());
       Serial.println("---------------------------");
+      break;
+  }
+}
+
+// Страница 4: SGP30 Air Quality
+void showPageSGP30() {
+  switch (typeDevice) {
+    case 0: // OLED
+      oled.init();
+      oled.clear();
+      oled.home();
+      oled.printf("   %s   ", ssidAP); 
+      oled.print("eCO2: "); oled.print(sgp.eCO2); oled.println(" ppm");
+      oled.print("TVOC: "); oled.print(sgp.TVOC); oled.println(" ppb");
+      oled.update();
+      break;
+    case 1: case 2: // LCD
+      lcd.clear();
+      lcd.setCursor(0, 0);
+      lcd.print("eCO2:"); lcd.print(sgp.eCO2); lcd.print("ppm");
+      lcd.setCursor(0, 1);
+      lcd.print("TVOC:"); lcd.print(sgp.TVOC); lcd.print("ppb");
+      break;
+    case 3: // Serial
+      Serial.println("--- [PAGE 5] SGP30 ---");
+      Serial.print("eCO2: "); Serial.print(sgp.eCO2); Serial.println(" ppm");
+      Serial.print("TVOC: "); Serial.print(sgp.TVOC); Serial.println(" ppb");
       break;
   }
 }

@@ -122,7 +122,7 @@ void lcd_v()  //1 стр. (часть информации)
       oled.init();
       oled.clear();
       oled.home();
-      oled.printf("      %s   ", ssidAP);  oled.println(whoami);
+      oled.printf("      %s   ", ssidAP);
       oled.print("SSID: "); oled.println(mySSID);
       oled.print("IP: ");   oled.println(getCurrentIP());
       oled.print("Mode: "); oled.print(myAP);
@@ -133,8 +133,6 @@ void lcd_v()  //1 стр. (часть информации)
     {
       lcd.clear();
       lcd.setCursor(0,0); lcd.print(ssidAP);
-      lcd.setCursor(10,0); lcd.print("#");
-      lcd.setCursor(11,0); lcd.print(whoami);
       lcd.setCursor(0,1); lcd.print("RSSI:");
       lcd.setCursor(6,1); lcd.print((int)(WiFi.RSSI()));
       lcd.setCursor(10,1); lcd.print("dBm");

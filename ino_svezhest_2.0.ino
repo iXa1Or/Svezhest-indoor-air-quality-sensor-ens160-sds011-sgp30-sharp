@@ -21,7 +21,7 @@
 #include <SoftwareSerial.h>           // Библиотека для программного UART
 #include "SDS011.h"                   // Библиотека для датчика SDS011
 #include <GP2YDustSensor.h>           // Библиотека для датчика SHARP_GP2Y1010AU0F
-
+#include <Adafruit_SGP30.h>           // Библиотека для датчика SGP30
 
 /* ========================================== DEFINE ========================================== */
 using namespace std;
@@ -37,8 +37,13 @@ using namespace std;
 
 /* ========================================== FUNCTIONS ========================================== */
 void displayPrint(const String& text, bool clear = false);
-void sendJsonToDB();                  // Отправка данных на серверы
 void readSDS011();                    // Новая функция для чтения SDS011
+
+// Функция для расчета абсолютной влажности для SGP30
+uint32_t getAbsoluteHumidity(float temperature, float humidity) {
+  const float absoluteHumidity = 216.7f * ((humidity / 100.0f) * 6.112f * exp((17.62f * temperature) / (243.12f + temperature)) / (273.15f + temperature));
+  return static_cast<uint32_t>(1000.0f * absoluteHumidity); // [mg/m^3] absoluteHumidityScaled
+}
 
 
 /* ========================================== VARIABLES/CONSTANTS ========================================== */
@@ -59,20 +64,15 @@ unsigned long when = millis();        //Таймер для отправки в 
 unsigned long sensorPageTimer;        //Таймер для отображения инф. с датчиков (осн.) на дисплее
 unsigned long wifiDisplayTimer;       //Таймер для отображения инф. о подключении на дисплее
 
-unsigned long lastSensorRead = 0;     // Таймер для чтения SDS011
-float pm25 = 0;                       // Значение PM2.5
-float pm10 = 0;                       // Значение PM10
-
-uint16_t sharpDensity = 0;            // Значения SHARP density
-
 double pressure = 0;
 double temp = 0;
 double hum = 0;
+
 double mmHg = 133.3;                  //величина для перевода паскалей в мм.рт.ст
 const int n = 9;
 const int wf = 7;                     //количество сканирируемых сетей
 const int wf_configs = 20;            //количество сохраняемых элементов в памяти
-int displayShowTypeWiFi = 0;               //Тип отображаемой инф. на дисплее
+int displayShowTypeWiFi = 0;          //Тип отображаемой инф. на дисплее
 // 0 - информация с датчика
 // 1 - информаиця о wifi (1 стр)
 // 2 - информаиця о wifi (2 стр)
@@ -83,6 +83,7 @@ int currentSensorPage = 0;
 // 1 - Давление
 // 2 - PM2.5 / PM10 (SDS011)
 // 3 - Sharp Dust
+// 4 - SGP30 TVOC, eCO2
 
 int count_wifi = 20;                  //количество wifi сетей
 int rssi[wf] = {};                    // может принимать значения от 0 до -100 дБм
@@ -113,13 +114,21 @@ aREST rest = aREST();
 // Объекты для SDS011
 SoftwareSerial sdsSerial(SDS_RX, SDS_TX);
 SDS011 sds;
+unsigned long lastSensorRead = 0;     // Таймер для чтения SDS011
+float pm25 = 0;                       // Значение PM2.5
+float pm10 = 0;                       // Значение PM10
 
-// Объект датчика SHARP
+// Объекты датчика SHARP
 GP2YDustSensor dustSensor(GP2YDustSensorType::GP2Y1010AU0F,
                           SHARP_LED_PIN,
                           SHARP_VO_PIN,
                           INPUT_VOLTAGE_SHARP, 
                           0);     // Скользящее среднее отключено
+uint16_t sharpDensity = 0;        // Значения SHARP density
+
+// Объект датчика SGP30
+Adafruit_SGP30 sgp;
+unsigned long lastSgpMillis = 0;
 
 // Код изображения для OLED экрана
 static const PROGMEM uint8_t img_bitmap[] = {
@@ -356,7 +365,18 @@ void setup()
   displayPrint("Init SHARP...               ");
   dustSensor.begin();
   delay(100);
-  
+
+  // --- Инициализация датчика SGP30 ---
+  displayPrint("Init SGP30...               ");
+  if (!sgp.begin()) {
+    Serial.println("SGP30 not found!");
+    // Можно не останавливать программу, просто помечаем ошибку
+  } else {
+    Serial.print("SGP30 found. Serial #: ");
+    Serial.print(sgp.serialnumber[0], HEX);
+    Serial.print(sgp.serialnumber[1], HEX);
+    Serial.println(sgp.serialnumber[2], HEX);
+  }
 
   for (size_t i = 0; i < wf_configs; ++i) {
     if (ssid[i] != "")
@@ -377,7 +397,6 @@ void setup()
   displayPrint("Wi-Fi init...                ");
 
   sensorPageTimer = millis();
-  currentSensorPage = 0;
   displayShowTypeWiFi = 0;
   //ReinitWiFi(true); // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
   oldmillis = millis() % PERIOD;
@@ -396,6 +415,14 @@ void loop()
 //  }
 
   // 1. Чтение датчиков
+
+  // 1.1. Чтение SGP30 раз в 1с, тк ВАЖНО для его корректной работы (см. даташит стр. 9)
+  if (millis() - lastSgpMillis >= 1000) {
+    lastSgpMillis = millis();
+    readSGP30();
+  }
+
+  // 1.2. Чтение остальных датчиков
   if (millis() - lastSensorRead >= SENSOR_READ_INTERVAL) {
     lastSensorRead = millis();
     readSDS011();
@@ -453,10 +480,11 @@ void loop()
         case 1: showPagePressure(); break;
         case 2: showPagePM(); break;
         case 3: showPageSharp(); break;
+        case 4: showPageSGP30(); break;
       }
-      // Переход к следующей странице (0 -> 1 -> 2 -> 3 -> 0...)
+      // Переход к следующей странице (0 -> 1 -> 2 -> 3 -> 4...)
       currentSensorPage++;
-      if (currentSensorPage > 3) currentSensorPage = 0;
+      if (currentSensorPage > 4) currentSensorPage = 0;
     }
   }
 

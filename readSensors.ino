@@ -19,3 +19,18 @@ void readSHARP() {
   Serial.printf("SHARP density: %d ug/m3\n", sharpDensity);
   Serial.println("Putting SHARP to sleep...");
 }
+
+void readSGP30() {
+    // Получаем данные с BME для компенсации (предполагаем, что bme глобальный и живой)
+    // Если BME нет, закомментируйте следующие 3 строки, но точность упадет
+//    float t = bme.readTemperature();
+//    float h = bme.readHumidity();
+//    if (!isnan(t) && !isnan(h)) {
+//        sgp.setHumidity(getAbsoluteHumidity(t, h));
+//    }
+
+    // Само чтение газов (обновляет поля sgp.TVOC и sgp.eCO2 внутри объекта)
+    if (!sgp.IAQmeasure()) {
+      Serial.println("SGP30 Error");
+    }
+}
