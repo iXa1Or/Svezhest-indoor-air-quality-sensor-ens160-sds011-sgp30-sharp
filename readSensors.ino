@@ -1,15 +1,47 @@
-void readSDS011() {
-  Serial.println("Waking up SDS011...");
-  sds.wakeup();
-  delay(5000);
-  delay(2000);
-  if (sds.read(&pm25, &pm10) == 0) {
-    Serial.printf("PM2.5: %.2f ug/m3, PM10: %.2f\n", pm25, pm10);
-  } else {
-    Serial.println("SDS011 read error, keeping previous values");
+void handleSDS011() {
+  unsigned long currentMillis = millis();
+
+  switch (sdsState) {
+    case SDS_IDLE:
+      // Ждем момента для начала измерения (управляется из loop по таймеру SENSOR_READ_INTERVAL)
+      // Этот случай пустой, мы переходим в WAKING из loop
+      break;
+
+    case SDS_WAKING:
+      // Проверяем, прошло ли 5 секунд после пробуждения
+      if (currentMillis - sdsStateTimer >= SDS_TIME_MEASURING) {
+        Serial.println("SDS011: Reading data...");
+        // Пытаемся прочитать данные
+        if (sds.read(&pm25, &pm10) == 0) {
+          Serial.printf("SDS011 OK - PM2.5: %.2f, PM10: %.2f\n", pm25, pm10);
+        } else {
+          Serial.println("SDS011 Read Error");
+        }
+        
+        // Отправляем датчик спать
+        sds.sleep();
+        Serial.println("SDS011: Sleeping...");
+        
+        // Возвращаемся в режим ожидания
+        sdsState = SDS_IDLE;
+      }
+      break;
+      
+    case SDS_READING:
+       // Этот статус можно использовать если чтение занимает время, 
+       // но библиотека SDS011 обычно читает быстро, поэтому сразу переходим к обработке
+       sdsState = SDS_WAKING; 
+       break;
   }
-  Serial.println("Putting SDS011 to sleep...");
-  sds.sleep();
+}
+
+void startSDS011Measurement() {
+  if (sdsState == SDS_IDLE) {
+    Serial.println("SDS011: Waking up...");
+    sds.wakeup();
+    sdsStateTimer = millis();
+    sdsState = SDS_WAKING;
+  }
 }
 
 // Функция для измерения
@@ -21,16 +53,28 @@ void readSHARP() {
 }
 
 void readSGP30() {
-    // Получаем данные с BME для компенсации (предполагаем, что bme глобальный и живой)
-    // Если BME нет, закомментируйте следующие 3 строки, но точность упадет
-//    float t = bme.readTemperature();
-//    float h = bme.readHumidity();
-//    if (!isnan(t) && !isnan(h)) {
-//        sgp.setHumidity(getAbsoluteHumidity(t, h));
-//    }
+  if (aht_data_valid) {
+     sgp.setHumidity(getAbsoluteHumidity(aht_temp, aht_hum));
+  }
 
-    // Само чтение газов (обновляет поля sgp.TVOC и sgp.eCO2 внутри объекта)
-    if (!sgp.IAQmeasure()) {
-      Serial.println("SGP30 Error");
-    }
+  // Само чтение газов (обновляет поля sgp.TVOC и sgp.eCO2 внутри объекта)
+  if (!sgp.IAQmeasure()) {
+    //Serial.println("SGP30 Error");
+  }
+}
+
+void readAHT21() {
+  sensors_event_t humidity_evt, temp_evt;
+  aht_data_valid = aht21.getEvent(&humidity_evt, &temp_evt);
+  if (aht_data_valid) {
+      aht_temp = temp_evt.temperature;
+      aht_hum = humidity_evt.relative_humidity;
+  }
+}
+
+void readENS160() {
+  if (ens160.available() && aht_data_valid) {
+    ens160.set_envdata(aht_temp, aht_hum);
+    ens160.measure(true);
+  }
 }

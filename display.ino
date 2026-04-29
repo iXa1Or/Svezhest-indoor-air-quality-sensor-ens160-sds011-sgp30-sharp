@@ -19,67 +19,54 @@ void displayPrint(const String& text, bool clear) {
 
 
 /* ========================================== DISPLAY PAGES ========================================== */
-// Страница 0: Температура и Влажность
-void showPageTempHum() {
+// Страница 0: Температура и Влажность (AHT21)
+void showPageAHT21() {
   switch (typeDevice) {
     case 0: // OLED
       oled.init();
       oled.clear();
       oled.home();
       oled.printf("   %s   ", ssidAP); 
-      oled.print("Temp: "); oled.print(temp, 1); oled.println(" C");
-      oled.print("Hum:  "); oled.print(hum, 1); oled.println(" %");
+      
+      if (aht_data_valid) {
+        oled.print("Temp: "); oled.print(aht_temp, 1); oled.println(" C");
+        oled.print("Hum:  "); oled.print(aht_hum, 1); oled.println(" %");
+      } else {
+        oled.println("AHT21 Error");
+      }
       oled.update();
       break;
+      
     case 1: case 2: // LCD
       lcd.clear();
       lcd.setCursor(0, 0);
-      lcd.print("T:"); lcd.print(temp, 1); lcd.print("C ");
-      lcd.print("H:"); lcd.print(hum, 1); lcd.print("%");
+      if (aht_data_valid) {
+        lcd.print("T:"); lcd.print(aht_temp, 1); lcd.print("C ");
+        lcd.print("H:"); lcd.print(aht_hum, 1); lcd.print("%");
+      } else {
+        lcd.print("AHT21 Err");
+      }
       lcd.setCursor(0, 1);
       lcd.print(ssidAP);
       break;
-    case 3: // Нет дисплея - вывод в Serial
-      Serial.println("--- [PAGE 1] Temp & Hum ---");
-      Serial.print("Temp: "); Serial.print(temp, 1); Serial.println(" C");
-      Serial.print("Hum:  "); Serial.print(hum, 1); Serial.println(" %");
-      Serial.print("whoami: "); Serial.println(whoami);
-      Serial.println("---------------------------");
+      
+    case 3: // Нет дисплея
       break;
   }
-}
-
-// Страница 1: Давление
-void showPagePressure() {
-  switch (typeDevice) {
-    case 0: // OLED
-      oled.init();
-      oled.clear();
-      oled.home();
-      oled.printf("   %s   ", ssidAP); 
-      oled.print("Press:"); 
-      oled.print(pressure, 1); 
-      oled.println(" mmHg");
-      oled.print("RSSI: "); oled.print(WiFi.RSSI()); oled.println(" dBm");
-      oled.update();
-      break;
-    case 1: case 2: // LCD
-      lcd.clear();
-      lcd.setCursor(0, 0);
-      lcd.print("P:"); lcd.print(pressure, 1); lcd.print("mmHg");
-      lcd.setCursor(0, 1);
-      lcd.print("RSSI:"); lcd.print(WiFi.RSSI()); lcd.print("dBm");
-      break;
-    case 3: // Нет дисплея - вывод в Serial
-      Serial.println("--- [PAGE 2] Pressure ---");
-      Serial.print("Pressure: "); Serial.print(pressure, 1); Serial.println(" mmHg");
-      Serial.print("RSSI:     "); Serial.print(WiFi.RSSI()); Serial.println(" dBm");
-      Serial.println("-------------------------");
-      break;
+  
+  // Вывод в Serial
+  Serial.println("--- [PAGE 1] Temp & Hum (AHT21) ---");
+  if (aht_data_valid) {
+    Serial.print("Temp: "); Serial.print(aht_temp, 1); Serial.println(" C");
+    Serial.print("Hum:  "); Serial.print(aht_hum, 1); Serial.println(" %");
+  } else {
+    Serial.println("AHT21 Data Invalid");
   }
+  Serial.print("Whoami: "); Serial.println(whoami);
+  Serial.println("---------------------------");
 }
 
-// Страница 2: SDS011 (PM2.5 / PM10)
+// Страница 1: SDS011 (PM2.5 / PM10)
 void showPagePM() {
   switch (typeDevice) {
     case 0: // OLED
@@ -98,16 +85,17 @@ void showPagePM() {
       lcd.setCursor(0, 1);
       lcd.print("PM10: "); lcd.print(pm10, 1); lcd.print("ug/m3");
       break;
-    case 3: // Нет дисплея - вывод в Serial
-      Serial.println("--- [PAGE 3] SDS011 PM ---");
-      Serial.print("PM2.5: "); Serial.print(pm25, 1); Serial.println(" ug/m3");
-      Serial.print("PM10:  "); Serial.print(pm10, 1); Serial.println(" ug/m3");
-      Serial.println("--------------------------");
+    case 3: // Нет дисплея
       break;
   }
+  // Вывод в Serial
+  Serial.println("--- [PAGE 2] SDS011 PM ---");
+  Serial.print("PM2.5: "); Serial.print(pm25, 1); Serial.println(" ug/m3");
+  Serial.print("PM10:  "); Serial.print(pm10, 1); Serial.println(" ug/m3");
+  Serial.println("--------------------------");
 }
 
-// Страница 3: SHARP Sensor
+// Страница 2: SHARP Sensor
 void showPageSharp() {
   switch (typeDevice) {
     case 0: // OLED
@@ -126,16 +114,17 @@ void showPageSharp() {
       lcd.setCursor(0, 1);
       lcd.print("IP:"); lcd.print(getCurrentIP());
       break;
-    case 3: // Нет дисплея - вывод в Serial
-      Serial.println("--- [PAGE 4] Sharp Dust ---");
-      Serial.print("Sharp: "); Serial.print(sharpDensity, 0); Serial.println(" ug/m3");
-      Serial.print("IP:    "); Serial.println(getCurrentIP());
-      Serial.println("---------------------------");
+    case 3: // Нет дисплея
       break;
   }
+  // Вывод в Serial
+  Serial.println("--- [PAGE 3] Sharp Dust ---");
+  Serial.print("Sharp: "); Serial.print(sharpDensity, 0); Serial.println(" ug/m3");
+  Serial.print("IP:    "); Serial.println(getCurrentIP());
+  Serial.println("---------------------------");
 }
 
-// Страница 4: SGP30 Air Quality
+// Страница 3: SGP30 Air Quality
 void showPageSGP30() {
   switch (typeDevice) {
     case 0: // OLED
@@ -154,10 +143,49 @@ void showPageSGP30() {
       lcd.setCursor(0, 1);
       lcd.print("TVOC:"); lcd.print(sgp.TVOC); lcd.print("ppb");
       break;
-    case 3: // Serial
-      Serial.println("--- [PAGE 5] SGP30 ---");
-      Serial.print("eCO2: "); Serial.print(sgp.eCO2); Serial.println(" ppm");
-      Serial.print("TVOC: "); Serial.print(sgp.TVOC); Serial.println(" ppb");
+    case 3: // Нет дисплея
       break;
   }
+  // Вывод в Serial
+  Serial.println("--- [PAGE 4] SGP30 ---");
+  Serial.print("eCO2: "); Serial.print(sgp.eCO2); Serial.println(" ppm");
+  Serial.print("TVOC: "); Serial.print(sgp.TVOC); Serial.println(" ppb");
+  Serial.println("----------------------");
+}
+
+// Страница 4: ENS160 Air Quality
+void showPageENS160() {
+  switch (typeDevice) {
+    case 0: // OLED
+      oled.init();
+      oled.clear();
+      oled.home();
+      oled.printf("   %s   ", ssidAP); 
+      
+      oled.print("AQI: "); oled.print(ens160.getAQI()); oled.println("/5");
+      oled.print("TVOC: "); oled.print(ens160.getTVOC()); oled.println(" ppb");
+      oled.print("eCO2: "); oled.print(ens160.geteCO2()); oled.println(" ppm");
+      oled.update();
+      break;
+      
+    case 1: case 2: // LCD
+      lcd.clear();
+      lcd.setCursor(0, 0);
+      lcd.print("AQI:"); lcd.print(ens160.getAQI()); 
+      lcd.print(" T:"); lcd.print(ens160.getTVOC()); 
+      
+      lcd.setCursor(0, 1);
+      lcd.print("eCO2:"); lcd.print(ens160.geteCO2()); lcd.print("ppm");
+      break;
+      
+    case 3: // Нет дисплея
+      break;
+  }
+  // Вывод в Serial
+  Serial.println("--- [PAGE 5] ENS160 ---");
+  Serial.print("AQI: "); Serial.print(ens160.getAQI());
+  Serial.print(" TVOC: "); Serial.print(ens160.getTVOC());
+  Serial.print(" eCO2: "); Serial.print(ens160.geteCO2());
+  Serial.println();
+  Serial.println("-----------------------");
 }

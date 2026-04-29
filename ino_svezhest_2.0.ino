@@ -22,18 +22,20 @@
 #include "SDS011.h"                   // Библиотека для датчика SDS011
 #include <GP2YDustSensor.h>           // Библиотека для датчика SHARP_GP2Y1010AU0F
 #include <Adafruit_SGP30.h>           // Библиотека для датчика SGP30
+#include <Adafruit_AHTX0.h>           // Библиотека для датчика AHT21
+#include "ScioSense_ENS160.h"         // Библиотека для датчика ENS160
 
 /* ========================================== DEFINE ========================================== */
 using namespace std;
 #define PERIOD (5*60*1000)            // 5 минут в миллисекундах
 #define SDS_RX D6                     // Пин RX для подключения SDS011 (к TX датчика)
 #define SDS_TX D5                     // Пин TX для подключения SDS011 (к RX датчика)
-#define SENSOR_READ_INTERVAL 60000    // Интервал чтения датчика (60 секунд)
+#define SENSOR_READ_INTERVAL 100000    // Интервал чтения датчика (60 секунд)
 #define SHARP_VO_PIN A0               // Пин A0 для подключения аналогового выхода SHARP_GP2Y1010AU0F
 #define SHARP_LED_PIN D3              // Пин D3 для подключения управления LED SHARP_GP2Y1010AU0F
-#define INPUT_VOLTAGE_SHARP 5.0         // Входное напряжение на Vcc SHARP_GP2Y1010AU0F
-#define dividerFactor (7.16 / 4.5)      // ((R1+R2)/R2), R1=2.66, R2=4.5 для SHARP
-
+#define INPUT_VOLTAGE_SHARP 5.0       // Входное напряжение на Vcc SHARP_GP2Y1010AU0F
+#define SHARP_DIVIDER_FACTOR (7.16 / 4.5)    // ((R1+R2)/R2), R1=2.66, R2=4.5 для SHARP
+#define SDS_TIME_MEASURING 10000      // Время на пробуждение SDS011
 
 /* ========================================== FUNCTIONS ========================================== */
 void displayPrint(const String& text, bool clear = false);
@@ -79,11 +81,11 @@ int displayShowTypeWiFi = 0;          //Тип отображаемой инф. 
 // 3 - информаиця о wifi (3 стр)
 int currentSensorPage = 0;
 // Текущая страница датчиков:
-// 0 - Температура и Влажность
-// 1 - Давление
-// 2 - PM2.5 / PM10 (SDS011)
-// 3 - Sharp Dust
-// 4 - SGP30 TVOC, eCO2
+// 0 - AHT21 Temp, Hum
+// 1 - PM2.5 / PM10 (SDS011)
+// 2 - Sharp Dust
+// 3 - SGP30 TVOC, eCO2
+// 4 - ENS160 AQI, eCO2
 
 int count_wifi = 20;                  //количество wifi сетей
 int rssi[wf] = {};                    // может принимать значения от 0 до -100 дБм
@@ -117,6 +119,10 @@ SDS011 sds;
 unsigned long lastSensorRead = 0;     // Таймер для чтения SDS011
 float pm25 = 0;                       // Значение PM2.5
 float pm10 = 0;                       // Значение PM10
+// Переменные для машины состояний SDS011
+enum SdsState { SDS_IDLE, SDS_WAKING, SDS_READING };
+SdsState sdsState = SDS_IDLE;
+unsigned long sdsStateTimer = 0;
 
 // Объекты датчика SHARP
 GP2YDustSensor dustSensor(GP2YDustSensorType::GP2Y1010AU0F,
@@ -128,7 +134,14 @@ uint16_t sharpDensity = 0;        // Значения SHARP density
 
 // Объект датчика SGP30
 Adafruit_SGP30 sgp;
-unsigned long lastSgpMillis = 0;
+unsigned long lastI2CMillis = 0;
+
+// Объекты для ENS160 + AHT21
+Adafruit_AHTX0 aht21;                       // Датчик темп/влаж для компенсации ENS160
+ScioSense_ENS160 ens160(ENS160_I2CADDR_1);  // ENS160 (адрес 0x53)
+float aht_temp = 0;
+float aht_hum = 0;
+bool aht_data_valid = false;
 
 // Код изображения для OLED экрана
 static const PROGMEM uint8_t img_bitmap[] = {
@@ -352,30 +365,51 @@ void setup()
   sds.begin(&sdsSerial);
   // Проверка связи с датчиком: пробуждение и попытка чтения
   sds.wakeup();
-  delay(5000);
+  delay(3000);
   if (sds.read(&pm25, &pm10) != 0) {
     displayPrint("SDS011 init error            ");
     //while (1);
   } else {
       sds.sleep();
-      Serial.println("SDS011 initialized successfully");
+      Serial.println("SDS011 found");
   }
 
   // --- Инициализация датчика SHARP ---
   displayPrint("Init SHARP...               ");
   dustSensor.begin();
+  // Коэффициент делителя: (R1 + R2) / R2 = (2.66 + 4.5) / 4.5 ≈ 1.591
+  dustSensor.setCalibrationFactor(SHARP_DIVIDER_FACTOR);
   delay(100);
 
   // --- Инициализация датчика SGP30 ---
   displayPrint("Init SGP30...               ");
   if (!sgp.begin()) {
-    Serial.println("SGP30 not found!");
-    // Можно не останавливать программу, просто помечаем ошибку
+    displayPrint("SGP30 init error            ");
   } else {
     Serial.print("SGP30 found. Serial #: ");
     Serial.print(sgp.serialnumber[0], HEX);
     Serial.print(sgp.serialnumber[1], HEX);
     Serial.println(sgp.serialnumber[2], HEX);
+  }
+
+  // --- Инициализация датчика AHT21 ---
+  displayPrint("Init AHT21...          ");
+  if (!aht21.begin()) {
+    displayPrint("AHT21 init error            ");
+  } else {
+    Serial.println("AHT21 found.");
+  }
+
+  // --- Инициализация датчика ENS160 ---
+  displayPrint("Init ENS160...          ");
+  ens160.begin();
+  if (!ens160.available()) {
+    displayPrint("ENS160 init error            ");
+  } else {
+    Serial.println("ENS160 found.");
+    ens160.setMode(ENS160_OPMODE_STD); // Установка стандартного режима работы
+    // Опционально: установка режима "Standard" или "Low Power"
+    // ens160.setMode(ENS160_OPMODE_LP); 
   }
 
   for (size_t i = 0; i < wf_configs; ++i) {
@@ -416,22 +450,26 @@ void loop()
 
   // 1. Чтение датчиков
 
-  // 1.1. Чтение SGP30 раз в 1с, тк ВАЖНО для его корректной работы (см. даташит стр. 9)
-  if (millis() - lastSgpMillis >= 1000) {
-    lastSgpMillis = millis();
+  // 1.1. Чтение SGP30 и ENS160 раз в 1с, тк ВАЖНО для их корректной работы (см. даташиты)
+  if (millis() - lastI2CMillis >= 1000) {
+    lastI2CMillis = millis();
+    readAHT21();
     readSGP30();
+    readENS160();
   }
 
   // 1.2. Чтение остальных датчиков
   if (millis() - lastSensorRead >= SENSOR_READ_INTERVAL) {
     lastSensorRead = millis();
-    readSDS011();
+    
+    // Запускаем процесс чтения SDS011 (неблокирующий)
+    startSDS011Measurement();
+    
     readSHARP();
   }
-  
-//  pressure = bme.readPressure() / mmHg; //сумма значений атмосферного давления
-//  temp = bme.readTemperature();     //сумма значений температуры
-//  hum = bme.readHumidity();         //сумма значений влажности
+
+  // 1.3. Обработчик состояния SDS011 
+  handleSDS011();  
 
   // 2. Логика переключения дисплея
   bool isWifiModeActive = (displayShowTypeWiFi >= 1 && displayShowTypeWiFi <= 3);
@@ -476,11 +514,11 @@ void loop()
 
       // Вызываем функцию отрисовки текущей страницы
       switch (currentSensorPage) {
-        case 0: showPageTempHum(); break;
-        case 1: showPagePressure(); break;
-        case 2: showPagePM(); break;
-        case 3: showPageSharp(); break;
-        case 4: showPageSGP30(); break;
+        case 0: showPageAHT21(); break;
+        case 1: showPagePM(); break;    
+        case 2: showPageSharp(); break; 
+        case 3: showPageSGP30(); break; 
+        case 4: showPageENS160(); break;
       }
       // Переход к следующей странице (0 -> 1 -> 2 -> 3 -> 4...)
       currentSensorPage++;
