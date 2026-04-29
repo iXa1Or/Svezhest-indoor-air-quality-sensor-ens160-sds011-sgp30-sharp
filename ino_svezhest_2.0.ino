@@ -30,7 +30,7 @@ using namespace std;
 #define SDS_TX D5                     // Пин TX для подключения SDS011 (к RX датчика)
 #define SENSOR_READ_INTERVAL 60000    // Интервал чтения датчика (60 секунд)
 #define SHARP_VO_PIN A0               // Пин A0 для подключения аналогового выхода SHARP_GP2Y1010AU0F
-#define SHARP_LED_PIN D4              // Пин D4 для подключения управления LED SHARP_GP2Y1010AU0F
+#define SHARP_LED_PIN D3              // Пин D3 для подключения управления LED SHARP_GP2Y1010AU0F
 #define INPUT_VOLTAGE_SHARP 5.0         // Входное напряжение на Vcc SHARP_GP2Y1010AU0F
 #define dividerFactor (7.16 / 4.5)      // ((R1+R2)/R2), R1=2.66, R2=4.5 для SHARP
 
@@ -56,7 +56,7 @@ File fsUploadFile;
 
 unsigned long oldmillis = PERIOD + PERIOD; //затравочное ("неправильное") значение
 unsigned long when = millis();        //Таймер для отправки в БД
-unsigned long mainDisplayTimer;       //Таймер для отображения инф. с датчика (осн.) на дисплее
+unsigned long sensorPageTimer;        //Таймер для отображения инф. с датчиков (осн.) на дисплее
 unsigned long wifiDisplayTimer;       //Таймер для отображения инф. о подключении на дисплее
 
 unsigned long lastSensorRead = 0;     // Таймер для чтения SDS011
@@ -72,11 +72,17 @@ double mmHg = 133.3;                  //величина для перевода
 const int n = 9;
 const int wf = 7;                     //количество сканирируемых сетей
 const int wf_configs = 20;            //количество сохраняемых элементов в памяти
-int displayShowType = 0;               //Тип отображаемой инф. на дисплее
+int displayShowTypeWiFi = 0;               //Тип отображаемой инф. на дисплее
 // 0 - информация с датчика
 // 1 - информаиця о wifi (1 стр)
 // 2 - информаиця о wifi (2 стр)
 // 3 - информаиця о wifi (3 стр)
+int currentSensorPage = 0;
+// Текущая страница датчиков:
+// 0 - Температура и Влажность
+// 1 - Давление
+// 2 - PM2.5 / PM10 (SDS011)
+// 3 - Sharp Dust
 
 int count_wifi = 20;                  //количество wifi сетей
 int rssi[wf] = {};                    // может принимать значения от 0 до -100 дБм
@@ -265,7 +271,7 @@ void setup()
         lcd.print("0x3f");             // Внести адрес 0x3f для 2го случая
         break;
       }
-    default:
+    case 3:
       {
         Serial.println("Display definition error (main setup) 1");
         break;
@@ -338,8 +344,7 @@ void setup()
   // Проверка связи с датчиком: пробуждение и попытка чтения
   sds.wakeup();
   delay(5000);
-  float test25, test10;
-  if (sds.read(&test25, &test10) != 0) {
+  if (sds.read(&pm25, &pm10) != 0) {
     displayPrint("SDS011 init error            ");
     //while (1);
   } else {
@@ -371,9 +376,10 @@ void setup()
   }
   displayPrint("Wi-Fi init...                ");
 
-  mainDisplayTimer = millis();
-  displayShowType = 0;
-  ReinitWiFi(true); // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
+  sensorPageTimer = millis();
+  currentSensorPage = 0;
+  displayShowTypeWiFi = 0;
+  //ReinitWiFi(true); // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
   oldmillis = millis() % PERIOD;
   delay(500);
 }
@@ -389,82 +395,7 @@ void loop()
 //    return;
 //  }
 
-  switch (displayShowType) {
-    case 0: // Основная информация (с датчика)
-      {
-        if (millis() - mainDisplayTimer >= 2000) {
-          switch (typeDevice) {
-            case 0: // OLED
-              oled.init();
-              oled.clear();
-              oled.home();
-              oled.print("      Svezhest   ");
-              oled.println(whoami);
-              oled.print("PM2.5: "); oled.print(pm25, 1); oled.println(" ug/m3");
-              oled.print("PM10:  "); oled.print(pm10, 1); oled.println(" ug/m3");
-              oled.print("SHRP: "); oled.print(sharpDensity, 0); oled.println(" ug/m3");
-              oled.print("RSSI: "); oled.print(WiFi.RSSI()); oled.println("dBm");
-              oled.update();
-              break;
-            case 1:
-            case 2: // LCD
-              lcd.clear();
-              lcd.setCursor(0, 0);
-              lcd.print("PM2.5:"); lcd.print(pm25, 1); lcd.print(" ");
-              lcd.print("PM10:"); lcd.print(pm10, 1);
-              lcd.setCursor(0, 1);
-              lcd.print("SHRP:"); lcd.print(sharpDensity, 0); lcd.print(" ");
-              lcd.print("RSSI:"); lcd.print(WiFi.RSSI()); lcd.print("dBm");
-              break;
-            default:
-              {
-              Serial.print("Sensor data: PM2.5=");
-              Serial.print(pm25, 1);
-              Serial.print(" ug/m3, PM10=");
-              Serial.print(pm10, 1);
-              Serial.print(" ug/m3, RSSI=");
-              Serial.print(WiFi.RSSI());
-              Serial.println(" dBm");
-              break;
-              }  
-          }
-          mainDisplayTimer = millis();
-        }
-        break;
-      }
-    case 1: // wifi 1 стр
-      {
-        if (millis() - wifiDisplayTimer >= 4000) {
-          wifiDisplayTimer = millis();  // обнуляем таймер отображения
-          displayShowType = 2;           // запоминаем 2 стр.
-          lcd_v2();                     // переходим на 2 стр.
-        }
-        break;
-      }
-    case 2: // wifi 2 стр
-      {
-        if (millis() - wifiDisplayTimer >= 4000) {
-          wifiDisplayTimer = millis();  // обнуляем таймер отображения
-          displayShowType = 3;           // запоминаем 3 стр.
-          lcd_v3();                     // переходим на 3 стр.
-        }
-        break;
-      }
-    case 3: // wifi 3 стр
-      {
-        if (millis() - wifiDisplayTimer >= 4000) {
-          wifiDisplayTimer = millis();  // обнуляем таймер отображения
-          displayShowType = 0;           // возвразаемся обратно к осн. отображаемой инф.
-        }
-        break;
-      }
-    default:
-      Serial.println("displayShowType err");
-      break;
-}
-
-
-  // Периодическое чтение датчика SDS011
+  // 1. Чтение датчиков
   if (millis() - lastSensorRead >= SENSOR_READ_INTERVAL) {
     lastSensorRead = millis();
     readSDS011();
@@ -475,38 +406,90 @@ void loop()
 //  temp = bme.readTemperature();     //сумма значений температуры
 //  hum = bme.readHumidity();         //сумма значений влажности
 
-  //передача пакета данных json раз в минуту в базу данных вуза
-  //вывод на дисплей и SerialPort название точки доступа,
-  //к которой удалось подключиться и ip-адреса раз в минуту
-  //проверка/переподключение к сети wi-fi раз в 5 минут
+  // 2. Логика переключения дисплея
+  bool isWifiModeActive = (displayShowTypeWiFi >= 1 && displayShowTypeWiFi <= 3);
+  if (isWifiModeActive) {
+    // --- ЛОГИКА WI-FI ---
+    switch (displayShowTypeWiFi) {
+      case 1: // Wifi стр 1
+        if (millis() - wifiDisplayTimer >= 4000) {
+          wifiDisplayTimer = millis();
+          displayShowTypeWiFi= 2;
+          lcd_v2();
+        }
+        break;
+      case 2: // Wifi стр 2
+        if (millis() - wifiDisplayTimer >= 4000) {
+          wifiDisplayTimer = millis();
+          displayShowTypeWiFi= 3;
+          lcd_v3();
+        }
+        break;
+      case 3: // Wifi стр 3
+        if (millis() - wifiDisplayTimer >= 4000) {
+          wifiDisplayTimer = millis();
+          displayShowTypeWiFi = 0; // Возврат к датчикам
+          // Сбрасываем таймер сенсорной страницы, чтобы она сразу обновилась
+          sensorPageTimer = millis() - 3000; 
+          currentSensorPage = 0;
+        }
+        break;
+      default:
+        if (millis() - wifiDisplayTimer >= 4000) {
+          Serial.println("displayShowTypeWiFi err");
+        }
+        break;
+    }
+  } else {
+    // --- ЛОГИКА ДАТЧИКОВ (ПОСТРАНИЧНО) ---
+    
+    // Переключаем страницу датчиков каждые 3 секунды
+    if (millis() - sensorPageTimer >= 3000) {
+      sensorPageTimer = millis();
 
-  unsigned long mls;
-  unsigned long mls_t;
-  mls = millis();
-  mls_t = mls % PERIOD;
+      // Вызываем функцию отрисовки текущей страницы
+      switch (currentSensorPage) {
+        case 0: showPageTempHum(); break;
+        case 1: showPagePressure(); break;
+        case 2: showPagePM(); break;
+        case 3: showPageSharp(); break;
+      }
+      // Переход к следующей странице (0 -> 1 -> 2 -> 3 -> 0...)
+      currentSensorPage++;
+      if (currentSensorPage > 3) currentSensorPage = 0;
+    }
+  }
+
+  
+  // 3. Системные задачи (Wi-Fi reconnect, HTTP, aREST)
+  unsigned long mls = millis();
+  unsigned long mls_t = mls % PERIOD;
 
   if (mls_t < oldmillis)
   {
-    ReinitWiFi(false);  // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
+    //ReinitWiFi(false);  // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
     oldmillis = mls_t;
   }
 
+  // Отправка в БД раз в минуту
   if (millis() - when >= 60000)
   {
     when = millis();
     sendJsonToDB();
+    // Запускаем цикл показа Wi-Fi
     wifiDisplayTimer = millis();
-    displayShowType = 1;
-    lcd_v();
+    displayShowTypeWiFi = 1;
+    lcd_v(); // Показываем 1ю странцу WiFi
   }
+  
   HTTP.handleClient();
   delay(1);
+  
   WiFiClient client = SERVERaREST.available();
-  if (!client) {
-    return;
+  if (client) {
+    while (!client.available()) {
+      delay(1);
+    }
+    rest.handle(client);
   }
-  while (!client.available()) {
-    delay(1);
-  }
-  rest.handle(client);
 }

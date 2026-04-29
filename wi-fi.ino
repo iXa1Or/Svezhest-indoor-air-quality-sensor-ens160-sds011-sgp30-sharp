@@ -14,7 +14,7 @@ void ReinitWiFi(bool force) {
       oled.init();
       oled.clear();
       oled.home();
-      oled.print("      Hydra Lite   ");
+      oled.print(ssidAP);
       oled.println(whoami);
       oled.println("Connecting...");
       break;
@@ -25,7 +25,7 @@ void ReinitWiFi(bool force) {
       lcd.print("Connecting...");
       lcd.setCursor(0, 1);
       break;
-    default:
+    case 3:
       Serial.println("Connecting...");
       break;
   }
@@ -86,7 +86,7 @@ void ReinitWiFi(bool force) {
   // Сканирование сетей (происходит уже после попытки подключения)
   scan();
   wifiDisplayTimer = millis();
-  displayShowType = 1;
+  displayShowTypeWiFi = 1;
   lcd_v();
 }
 
@@ -122,7 +122,7 @@ void lcd_v()  //1 стр. (часть информации)
       oled.init();
       oled.clear();
       oled.home();
-      oled.print("      Hydra Lite   ");  oled.println(whoami);
+      oled.printf("      %s   ", ssidAP);  oled.println(whoami);
       oled.print("SSID: "); oled.println(mySSID);
       oled.print("IP: ");   oled.println(getCurrentIP());
       oled.print("Mode: "); oled.print(myAP);
@@ -132,7 +132,7 @@ void lcd_v()  //1 стр. (часть информации)
     case 2: // LCD 
     {
       lcd.clear();
-      lcd.setCursor(0,0); lcd.print("Hydra-L1");
+      lcd.setCursor(0,0); lcd.print(ssidAP);
       lcd.setCursor(10,0); lcd.print("#");
       lcd.setCursor(11,0); lcd.print(whoami);
       lcd.setCursor(0,1); lcd.print("RSSI:");
@@ -140,7 +140,7 @@ void lcd_v()  //1 стр. (часть информации)
       lcd.setCursor(10,1); lcd.print("dBm");
       break;
     }
-    default:
+    case 3:
     {
       Serial.println("Display definition error (wifi lcd_v)");
       break;
@@ -164,7 +164,7 @@ void lcd_v2()  //2 стр. (часть информации)
       lcd.setCursor(0,1); lcd.print(getCurrentIP());
       break;
     }
-    default:
+    case 3:
     {
       Serial.println("Display definition error (wifi lcd_v2)");
       break;
@@ -190,7 +190,7 @@ void lcd_v3() //3 стр. (часть информации)
       lcd.setCursor(0,1); lcd.print(mySSID);
       break;
     }
-    default:
+    case 3:
     {
       Serial.println("Display definition error (wifi lcd_v3)");
       break;

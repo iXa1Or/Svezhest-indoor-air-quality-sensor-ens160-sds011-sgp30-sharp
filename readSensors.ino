@@ -14,6 +14,8 @@ void readSDS011() {
 
 // Функция для измерения
 void readSHARP() {
+  Serial.println("Waking up SHARP...");
   sharpDensity = dustSensor.getDustDensity(20);  // 20 семплов на измерение
   Serial.printf("SHARP density: %d ug/m3\n", sharpDensity);
+  Serial.println("Putting SHARP to sleep...");
 }
