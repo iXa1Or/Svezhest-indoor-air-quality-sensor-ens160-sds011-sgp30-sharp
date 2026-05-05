@@ -30,7 +30,7 @@ using namespace std;
 #define PERIOD (5*60*1000)            // 5 минут в миллисекундах
 #define SDS_RX D6                     // Пин RX для подключения SDS011 (к TX датчика)
 #define SDS_TX D5                     // Пин TX для подключения SDS011 (к RX датчика)
-#define SENSOR_READ_INTERVAL 100000    // Интервал чтения датчика (60 секунд)
+#define SENSOR_READ_INTERVAL 100000   // Интервал чтения датчика в мс (60 секунд)
 #define SHARP_VO_PIN A0               // Пин A0 для подключения аналогового выхода SHARP_GP2Y1010AU0F
 #define SHARP_LED_PIN D3              // Пин D3 для подключения управления LED SHARP_GP2Y1010AU0F
 #define INPUT_VOLTAGE_SHARP 5.0       // Входное напряжение на Vcc SHARP_GP2Y1010AU0F
@@ -379,7 +379,7 @@ void setup()
   dustSensor.begin();
   // Коэффициент делителя: (R1 + R2) / R2 = (2.66 + 4.5) / 4.5 ≈ 1.591
   dustSensor.setCalibrationFactor(SHARP_DIVIDER_FACTOR);
-  delay(100);
+  readSHARP();
 
   // --- Инициализация датчика SGP30 ---
   displayPrint("Init SGP30...               ");

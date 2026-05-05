@@ -15,6 +15,7 @@ void displayPrint(const String& text, bool clear) {
     }
     // Для отладки в Serial
     Serial.println("[DISPLAY] " + text);
+    delay(400); // чтобы успеть прочитать
 }
 
 
@@ -172,7 +173,7 @@ void showPageENS160() {
       lcd.clear();
       lcd.setCursor(0, 0);
       lcd.print("AQI:"); lcd.print(ens160.getAQI()); 
-      lcd.print(" T:"); lcd.print(ens160.getTVOC()); 
+      lcd.print(" TVOC:"); lcd.print(ens160.getTVOC()); 
       
       lcd.setCursor(0, 1);
       lcd.print("eCO2:"); lcd.print(ens160.geteCO2()); lcd.print("ppm");
