@@ -8,7 +8,7 @@
 #include <ESP8266WebServer.h>         // Библиотека для создания веб-сервера
 #include <ESP8266HTTPClient.h>
 #include <Wire.h>                     // Библиотека для работы с шиной I2C
-#include <Adafruit_BME280.h>          // Библиотека для работы с датчиками bme280
+//#include <Adafruit_BME280.h>          // Библиотека для работы с датчиками bme280
 #include <DNSServer.h>
 #include <WiFiManager.h>
 #include <ESP8266SSDP.h>
@@ -432,7 +432,7 @@ void setup()
 
   sensorPageTimer = millis();
   displayShowTypeWiFi = 0;
-  //ReinitWiFi(true); // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
+  ReinitWiFi(true); // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
   oldmillis = millis() % PERIOD;
   delay(500);
 }
@@ -533,7 +533,7 @@ void loop()
 
   if (mls_t < oldmillis)
   {
-    //ReinitWiFi(false);  // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
+    ReinitWiFi(false);  // закомментировать, чтобы ВЫКЛЮЧИТЬ WI-FI
     oldmillis = mls_t;
   }
 

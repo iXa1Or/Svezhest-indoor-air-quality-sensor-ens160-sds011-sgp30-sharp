@@ -1,31 +1,64 @@
 //пакет json для передачи всей нужной информации в базу данных
 void sendJsonToDB()
 {
-
   int resulthttp;
   String json;
 
-  json  =  "{\"system\":{ ";
-  //json += "\"Akey\":\"PBarK3_2\", ";
-  //json += "\"Serial\":\"02\", ";
+  // System data
+  json  = "{\"system\":{ ";
   json += "\"Akey\":\"" + String(Akey) + "\",";
   json += "\"Serial\":\"" + String(whoami) + "\", ";
-  json += "\"Version\":\"2026-04-21 (EXP)\", ";
+  json += "\"Version\":\"2026-05-06\", ";
   json += "\"RSSI\":\"" + String(WiFi.RSSI()) + "\",";
   json += "\"MAC\":\"" + String(WiFi.macAddress()) + "\",";
   IPAddress myIP(getCurrentIP());
-  json += "\"IP\":\""; json += (String)myIP[0] + String(".") + (String)myIP[1] + String(".") + (String)myIP[2] + String(".") + (String)myIP[3]; json += "\"},";
+  json += "\"IP\":\""; 
+  json += (String)myIP[0] + String(".") + (String)myIP[1] + String(".") + (String)myIP[2] + String(".") + (String)myIP[3]; 
+  json += "\"},";
 
-  //  json += "\"weather\":{ ";
-  json += "\"BME280\":{ ";
-  json += "\"temp\":" + String(temp) + ",";
-  json += "\"humidity\":" + String(hum) + ",";
-  json += "\"pressure\":" + String(pressure) + "} }";
+  // AHT21 (температура и влажность)
+  json += "\"AHT21\":{ ";
+  if (aht_data_valid) {
+    json += "\"temp\":" + String(aht_temp, 1) + ",";
+    json += "\"humidity\":" + String(aht_hum, 1);
+  } else {
+    json += "\"temp\":null,";
+    json += "\"humidity\":null";
+  }
+  json += "}, ";
+
+  // SDS011 (PM2.5 и PM10)
+  json += "\"SDS011\":{ ";
+  json += "\"PM2_5\":" + String(pm25, 1) + ",";
+  json += "\"PM10\":" + String(pm10, 1);
+  json += "}, ";
+
+  // SHARP (пыль)
+  json += "\"SHARP\":{ ";
+  json += "\"dust\":" + String(sharpDensity);
+  json += "}, ";
+
+  // SGP30 (eCO2 и TVOC)
+  json += "\"SGP30\":{ ";
+  json += "\"eCO2\":" + String(sgp.eCO2) + ",";
+  json += "\"TVOC\":" + String(sgp.TVOC);
+  json += "}, ";
+
+  // ENS160 (AQI, eCO2, TVOC)
+  json += "\"ENS160\":{ ";
+  json += "\"AQI\":" + String(ens160.getAQI()) + ",";
+  json += "\"eCO2\":" + String(ens160.geteCO2()) + ",";
+  json += "\"TVOC\":" + String(ens160.getTVOC());
+  json += "}";
+
+  json += "}";
 
   Serial.print("Send json: " + json);
 
   // Отправляем данные на все необходимые сервера
   for (int i = 0; i < serverCount; i++) {
+    if (serverUrls[i].length() == 0) continue; // пропускаем пустые URL
+
     String apiGetData = serverUrls[i];
     http.begin(wifiClient, apiGetData);
     http.addHeader("Content-Type", "application/json");

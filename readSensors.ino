@@ -8,7 +8,7 @@ void handleSDS011() {
       break;
 
     case SDS_WAKING:
-      // Проверяем, прошло ли 5 секунд после пробуждения
+      // Проверяем, прошло ли 5 Время на пробуждение SDS011
       if (currentMillis - sdsStateTimer >= SDS_TIME_MEASURING) {
         Serial.println("SDS011: Reading data...");
         // Пытаемся прочитать данные
